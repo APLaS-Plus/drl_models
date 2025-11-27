@@ -1,0 +1,7 @@
+swig
+torch
+torchrl
+gymnasium[box2d]
+matplotlib
+tensorboard
+rich
