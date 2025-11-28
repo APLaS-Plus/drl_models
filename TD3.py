@@ -26,7 +26,7 @@ torch.cuda.manual_seed(42)
 np.random.seed(42)
 
 gamma = 0.99
-episodes = 1_000_000
+episodes = 3_000_000
 save_model_freq = 10000
 tau = 0.001
 target_action_noise_std = 0.2
@@ -99,13 +99,13 @@ print(f"terminated {terminated}")
 print(f"truncated {truncated}")
 
 # model define
-actor = ddpg_actor(len(observation), action_dim, action_high).to(device)
-critic1 = ddpg_critic(len(observation), action_dim).to(device)
-critic2 = ddpg_critic(len(observation), action_dim).to(device)
+actor = SimpleActor(len(observation), action_dim, action_high).to(device)
+critic1 = Critic(len(observation), action_dim).to(device)
+critic2 = Critic(len(observation), action_dim).to(device)
 
-target_actor = ddpg_actor(len(observation), action_dim, action_high).to(device)
-target_critic1 = ddpg_critic(len(observation), action_dim).to(device)
-target_critic2 = ddpg_critic(len(observation), action_dim).to(device)
+target_actor = SimpleActor(len(observation), action_dim, action_high).to(device)
+target_critic1 = Critic(len(observation), action_dim).to(device)
+target_critic2 = Critic(len(observation), action_dim).to(device)
 
 target_actor.load_state_dict(actor.state_dict())
 target_critic1.load_state_dict(critic1.state_dict())
@@ -115,7 +115,7 @@ target_actor.eval()
 target_critic1.eval()
 target_critic2.eval()
 
-rms = RuningMeanStd(len(observation)).to(device)
+# rms = RuningMeanStd(len(observation)).to(device)
 
 torch.compile(actor)
 torch.compile(critic1)
@@ -123,7 +123,7 @@ torch.compile(critic2)
 torch.compile(target_actor)
 torch.compile(target_critic1)
 torch.compile(target_critic2)
-torch.compile(rms)
+# torch.compile(rms)
 
 actor_opti = torch.optim.Adam(actor.parameters(), lr=actor_lr)
 critic_opti = torch.optim.Adam(list(critic1.parameters()) + list(critic2.parameters()), lr=critic_lr)
@@ -150,8 +150,8 @@ for i in track(range(episodes + start_rb_len), description="Train"):
         action = env.action_space.sample()
     else:
         noise_std = linear_decrease(bg_noise_std, ed_noise_std, noise_decay_steps, i - start_rb_len)
-        norm_obs = rms(obs).to(device)
-        action = select_action(actor, norm_obs, noise_std, action_low, action_high)
+#        norm_obs = rms(obs).to(device)
+        action = select_action(actor, obs, noise_std, action_low, action_high)
 
     data = {
         "obs": torch.tensor(obs, dtype=torch.float32),
@@ -171,9 +171,9 @@ for i in track(range(episodes + start_rb_len), description="Train"):
         obs, _ = env.reset()
 
     if i >= start_rb_len:
-        if i % rms_update_freq == 0:
-            obs_batch = rb.sample(batch_size=rms_update_batch_size).to(device).get("obs")
-            _ = rms(obs_batch, True)
+#        if i % rms_update_freq == 0:
+#            obs_batch = rb.sample(batch_size=rms_update_batch_size).to(device).get("obs")
+#            _ = rms(obs_batch, True)
         simple = rb.sample().to(device)
         obs_batch = simple.get("obs")
         action_batch = simple.get("action")
@@ -181,8 +181,8 @@ for i in track(range(episodes + start_rb_len), description="Train"):
         reward_batch = simple.get(("next", "rw"))
         done_batch = simple.get(("next", "done"))
 
-        obs_batch = rms(obs_batch)
-        next_obs_batch = rms(next_obs_batch)
+#        obs_batch = rms(obs_batch)
+#        next_obs_batch = rms(next_obs_batch)
         
         with torch.no_grad():
             # add noise to next action
@@ -245,7 +245,7 @@ for i in track(range(episodes + start_rb_len), description="Train"):
                 test_episode_count = 0
                 while(not test_done):
                     test_episode_count += 1
-                    test_obs = rms(test_obs, should_update=False).to(device).cpu().numpy()
+#                    test_obs = rms(test_obs, should_update=False).to(device).cpu().numpy()
                     test_action = actor.get_action(test_obs)
                     test_obs, test_rw, test_terminated, test_truncated, _ = test_env.step(test_action)
                     test_sum_reward += test_rw
@@ -258,7 +258,7 @@ for i in track(range(episodes + start_rb_len), description="Train"):
                 actor.save_state_dict(model_save_path / "best_td3__actor.pth")
                 critic1.save_state_dict(model_save_path / "best_td3_critic1.pth")
                 critic2.save_state_dict(model_save_path / "best_td3_critic2.pth")
-                rms.save_state_dict(model_save_path / "best_td3_rms.pth")
+#                rms.save_state_dict(model_save_path / "best_td3_rms.pth")
 
             writer.add_scalar("eval/reward", np.mean(test_rewards), i//eval_freq)
             writer.add_scalar("eval/len", np.mean(test_episode_counts), i//eval_freq)
@@ -268,12 +268,12 @@ for i in track(range(episodes + start_rb_len), description="Train"):
             actor.save_state_dict(model_save_path / "model" / f"td3_actor{i}.pth")
             critic1.save_state_dict(model_save_path / "model" / f"td3_critic1_{i}.pth")
             critic2.save_state_dict(model_save_path / "model" / f"td3_critic2_{i}.pth")
-            rms.save_state_dict(model_save_path / "model" / f"td3_rms{i}.pth")
+#            rms.save_state_dict(model_save_path / "model" / f"td3_rms{i}.pth")
 
 actor.save_state_dict(model_save_path / "final_td3_actor.pth")
 critic1.save_state_dict(model_save_path / "final_td3_critic1.pth")
 critic2.save_state_dict(model_save_path / "final_td3_critic2.pth")
-rms.save_state_dict(model_save_path / "final_td3_rms.pth")
+#rms.save_state_dict(model_save_path / "final_td3_rms.pth")
 
 writer.flush()
 writer.close()

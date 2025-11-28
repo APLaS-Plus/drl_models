@@ -96,10 +96,10 @@ print(f"terminated {terminated}")
 print(f"truncated {truncated}")
 
 # model define
-actor = ddpg_actor(len(observation), action_dim, action_high).to(device)
-critic = ddpg_critic(len(observation), action_dim).to(device)
-target_actor = ddpg_actor(len(observation), action_dim, action_high).to(device)
-target_critic = ddpg_critic(len(observation), action_dim).to(device)
+actor = SimpleActor(len(observation), action_dim, action_high).to(device)
+critic = Critic(len(observation), action_dim).to(device)
+target_actor = SimpleActor(len(observation), action_dim, action_high).to(device)
+target_critic = Critic(len(observation), action_dim).to(device)
 target_actor.load_state_dict(actor.state_dict())
 target_critic.load_state_dict(critic.state_dict())
 

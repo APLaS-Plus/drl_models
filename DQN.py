@@ -89,9 +89,9 @@ print(f"terminated {terminated}")
 print(f"truncated {truncated}")
 
 # model
-agent = dqn_model(len(observation), action_dim)
+agent = DQNAgent(len(observation), action_dim)
 print(agent)
-target_agent = dqn_model(len(observation), action_dim)
+target_agent = DQNAgent(len(observation), action_dim)
 target_agent.eval()
 target_agent.load_state_dict(agent.state_dict())
 

@@ -44,9 +44,9 @@ class RuningMeanStd(nn.Module):
         torch.save(self.state_dict(), path)
         
 
-class dqn_model(nn.Module):
+class DQNAgent(nn.Module):
     def __init__(self, obs_dim, action_dim, hidden_dim = (128, 128, 128)):
-        super(dqn_model, self).__init__()
+        super(DQNAgent, self).__init__()
 
         self.obs_dim = obs_dim
         self.action_dim = action_dim
@@ -85,9 +85,9 @@ class dqn_model(nn.Module):
         torch.save(self.state_dict(), path)
 
 
-class ddpg_actor(nn.Module):
+class SimpleActor(nn.Module):
     def __init__(self, obs_dim, action_dim, action_high, hidden_dim = (128, 128, 128)):
-        super(ddpg_actor, self).__init__()
+        super(SimpleActor, self).__init__()
 
         self.obs_dim = obs_dim
         self.action_dim = action_dim
@@ -119,9 +119,70 @@ class ddpg_actor(nn.Module):
         os.makedirs(str(path.parent), exist_ok=True)
         torch.save(self.state_dict(), path)
 
-class ddpg_critic(nn.Module):
+class StochasticActor(nn.Module):
+    def __init__(self, obs_dim, action_dim, action_high, hidden_dim = (128, 128, 128), epsilon=1e-6):
+        super(StochasticActor, self).__init__()
+
+        self.obs_dim = obs_dim
+        self.action_dim = action_dim
+        self.hidden_dim = hidden_dim
+        self.action_high = action_high
+        self.epsilon = epsilon
+        
+        layers = [nn.Linear(obs_dim, self.hidden_dim[0])]
+        for i in range(len(self.hidden_dim) - 1):
+            # layers.append(nn.LayerNorm(self.hidden_dim[i]))
+            layers.append(nn.Tanh())
+            if i != len(self.hidden_dim):
+                layers.append(nn.Linear(hidden_dim[i], hidden_dim[i+1]))
+
+        self.trunk = nn.Sequential(*layers)
+        
+        self.fn_mean = nn.Linear(hidden_dim[-1], action_dim)
+        self.fn_logstd = nn.Linear(hidden_dim[-1], action_dim)
+
+    def forward(self, obs):
+        assert obs.size(-1) == self.obs_dim
+        x = self.trunk(obs)
+        mean = self.fn_mean(x)
+        logstd = self.fn_logstd(x)
+        logstd = torch.clamp(logstd, -20, self.action_high)
+
+        return mean, logstd
+
+    def sample(self, obs):
+        mean, logstd = self.forward(obs)
+        std = torch.exp(logstd)
+
+        dist = torch.distributions.Normal(mean, std)
+
+        x = dist.rsample()
+
+        y = torch.tanh(x)
+
+        action = self.action_high*y
+
+        logprob = dist.log_prob(x)
+        logprob = logprob - torch.log(self.action_high * (1 - y.pow(2)) + self.epsilon)
+        logprob = logprob.sum(dim=-1, keepdim=True)
+
+        return action, logprob
+
+    def get_action(self, obs):
+        with torch.no_grad():
+            obs_tensor = torch.Tensor(obs).to(device).to(torch.float32).unsqueeze(0)
+            mean, _ = self.forward(obs_tensor)
+            action = torch.tanh(mean) * self.action_high 
+            return action.cpu().numpy().flatten()
+
+    def save_state_dict(self, path: Path):
+        os.makedirs(str(path.parent), exist_ok=True)
+        torch.save(self.state_dict(), path)
+
+
+class Critic(nn.Module):
     def __init__(self, obs_dim, action_dim, hidden_dim = (128, 128, 128)):
-        super(ddpg_critic, self).__init__()
+        super(Critic, self).__init__()
 
         self.obs_dim = obs_dim
         self.action_dim = action_dim
