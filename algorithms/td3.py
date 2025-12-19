@@ -18,6 +18,11 @@ import matplotlib.pyplot as plt
 import gymnasium as gym
 from rich.progress import track
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
 from models import *
 
 # config
@@ -60,8 +65,10 @@ tensorboard_path = runs_base_path / "tensorboard" / f"run{run_num}"
 os.makedirs(str(model_save_path), exist_ok=True)
 os.makedirs(str(tensorboard_path), exist_ok=True)
 
+
 def linear_decrease(bg, ed, len, i):
-    return ed + max(len - i, 0)/len * bg
+    return ed + max(len - i, 0) / len * bg
+
 
 def select_action(agent, obs, noise_std, action_low, action_high):
     with torch.no_grad():
@@ -74,14 +81,34 @@ def select_action(agent, obs, noise_std, action_low, action_high):
 
         return clipped_action.cpu().numpy().flatten()
 
+
 def soft_update(target, online, tau):
     for target_param, online_param in zip(target.parameters(), online.parameters()):
-        target_param.data.copy_(tau * online_param.data + (1.0 - tau) * target_param.data)
+        target_param.data.copy_(
+            tau * online_param.data + (1.0 - tau) * target_param.data
+        )
+
 
 # make env and test
 print("build env")
-env = gym.make("LunarLander-v3", continuous=True, gravity=-10.0,  enable_wind=True, wind_power=15.0, turbulence_power=1.5, render_mode="rgb_array")
-test_env = gym.make("LunarLander-v3", continuous=True, gravity=-10.0,  enable_wind=True, wind_power=15.0, turbulence_power=1.5, render_mode="rgb_array")
+env = gym.make(
+    "LunarLander-v3",
+    continuous=True,
+    gravity=-10.0,
+    enable_wind=True,
+    wind_power=15.0,
+    turbulence_power=1.5,
+    render_mode="rgb_array",
+)
+test_env = gym.make(
+    "LunarLander-v3",
+    continuous=True,
+    gravity=-10.0,
+    enable_wind=True,
+    wind_power=15.0,
+    turbulence_power=1.5,
+    render_mode="rgb_array",
+)
 observation, info = env.reset()
 
 action_sample = env.action_space.sample()
@@ -126,7 +153,9 @@ torch.compile(target_critic2)
 # torch.compile(rms)
 
 actor_opti = torch.optim.Adam(actor.parameters(), lr=actor_lr)
-critic_opti = torch.optim.Adam(list(critic1.parameters()) + list(critic2.parameters()), lr=critic_lr)
+critic_opti = torch.optim.Adam(
+    list(critic1.parameters()) + list(critic2.parameters()), lr=critic_lr
+)
 lossfn = nn.MSELoss()
 
 # actor_scheduler = torch.optim.lr_scheduler.LinearLR(actor_opti, 1, 0.05, episodes)
@@ -144,13 +173,15 @@ rb = TensorDictReplayBuffer(
 
 # train
 obs, _ = env.reset()
-best_reward = float('-inf')
+best_reward = float("-inf")
 for i in track(range(episodes + start_rb_len), description="Train"):
     if i <= start_rb_len:
         action = env.action_space.sample()
     else:
-        noise_std = linear_decrease(bg_noise_std, ed_noise_std, noise_decay_steps, i - start_rb_len)
-#        norm_obs = rms(obs).to(device)
+        noise_std = linear_decrease(
+            bg_noise_std, ed_noise_std, noise_decay_steps, i - start_rb_len
+        )
+        #        norm_obs = rms(obs).to(device)
         action = select_action(actor, obs, noise_std, action_low, action_high)
 
     data = {
@@ -166,14 +197,14 @@ for i in track(range(episodes + start_rb_len), description="Train"):
 
     data = TensorDict(data, batch_size=[])
     rb.add(data.to(device))
-    
+
     if terminated or truncated:
         obs, _ = env.reset()
 
     if i >= start_rb_len:
-#        if i % rms_update_freq == 0:
-#            obs_batch = rb.sample(batch_size=rms_update_batch_size).to(device).get("obs")
-#            _ = rms(obs_batch, True)
+        #        if i % rms_update_freq == 0:
+        #            obs_batch = rb.sample(batch_size=rms_update_batch_size).to(device).get("obs")
+        #            _ = rms(obs_batch, True)
         simple = rb.sample().to(device)
         obs_batch = simple.get("obs")
         action_batch = simple.get("action")
@@ -181,22 +212,28 @@ for i in track(range(episodes + start_rb_len), description="Train"):
         reward_batch = simple.get(("next", "rw"))
         done_batch = simple.get(("next", "done"))
 
-#        obs_batch = rms(obs_batch)
-#        next_obs_batch = rms(next_obs_batch)
-        
+        #        obs_batch = rms(obs_batch)
+        #        next_obs_batch = rms(next_obs_batch)
+
         with torch.no_grad():
             # add noise to next action
             next_acitons = target_actor(next_obs_batch)
-            noise = (torch.randn_like(next_acitons)*target_action_noise_std).to(device)
-            clip_noise = torch.clamp(noise, -target_action_noise_clip, target_action_noise_clip)
-            next_acitons = torch.clamp(next_acitons + clip_noise, action_low, action_high)
+            noise = (torch.randn_like(next_acitons) * target_action_noise_std).to(
+                device
+            )
+            clip_noise = torch.clamp(
+                noise, -target_action_noise_clip, target_action_noise_clip
+            )
+            next_acitons = torch.clamp(
+                next_acitons + clip_noise, action_low, action_high
+            )
 
             # choose the min next q target
             next_q_target1 = target_critic1(next_obs_batch, next_acitons)
             next_q_target2 = target_critic2(next_obs_batch, next_acitons)
 
             next_q_target = torch.min(next_q_target1, next_q_target2)
-            
+
             target_q = reward_batch + (gamma * next_q_target * (~done_batch).float())
 
         curr_q1 = critic1(obs_batch, action_batch)
@@ -217,7 +254,7 @@ for i in track(range(episodes + start_rb_len), description="Train"):
             actor_opti.zero_grad()
             action = actor(obs_batch)
             actor_loss = -critic1(obs_batch, action).mean()
-            
+
             actor_loss.backward()
             actor_opti.step()
 
@@ -225,15 +262,21 @@ for i in track(range(episodes + start_rb_len), description="Train"):
             soft_update(target_critic1, critic1, tau)
             soft_update(target_critic2, critic2, tau)
 
-        noise_std = linear_decrease(bg_noise_std, ed_noise_std, noise_decay_steps, i - start_rb_len) if i >= start_rb_len else 0
+        noise_std = (
+            linear_decrease(
+                bg_noise_std, ed_noise_std, noise_decay_steps, i - start_rb_len
+            )
+            if i >= start_rb_len
+            else 0
+        )
 
         writer.add_scalar("train/td3_critic1_loss", critic1_loss, i)
         writer.add_scalar("train/td3_critic2_loss", critic2_loss, i)
         writer.add_scalar("train/td3_critic_loss", critic_loss, i)
         writer.add_scalar("train/td3_actor_loss", actor_loss, i)
         writer.add_scalar("train/td3_noise_std", noise_std, i)
-        writer.add_scalar("train/td3_actor_lr", actor_opti.param_groups[0]['lr'], i)
-        writer.add_scalar("train/td3_critic_lr", critic_opti.param_groups[0]['lr'], i)
+        writer.add_scalar("train/td3_actor_lr", actor_opti.param_groups[0]["lr"], i)
+        writer.add_scalar("train/td3_critic_lr", critic_opti.param_groups[0]["lr"], i)
 
         if i % eval_freq == 0:
             test_rewards = []
@@ -243,14 +286,16 @@ for i in track(range(episodes + start_rb_len), description="Train"):
                 test_done = False
                 test_sum_reward = 0.0
                 test_episode_count = 0
-                while(not test_done):
+                while not test_done:
                     test_episode_count += 1
-#                    test_obs = rms(test_obs, should_update=False).to(device).cpu().numpy()
+                    #                    test_obs = rms(test_obs, should_update=False).to(device).cpu().numpy()
                     test_action = actor.get_action(test_obs)
-                    test_obs, test_rw, test_terminated, test_truncated, _ = test_env.step(test_action)
+                    test_obs, test_rw, test_terminated, test_truncated, _ = (
+                        test_env.step(test_action)
+                    )
                     test_sum_reward += test_rw
                     test_done = test_terminated or test_truncated
-                    
+
                 test_episode_counts.append(test_episode_count)
                 test_rewards.append(test_sum_reward)
 
@@ -258,11 +303,13 @@ for i in track(range(episodes + start_rb_len), description="Train"):
                 actor.save_state_dict(model_save_path / "best_td3__actor.pth")
                 critic1.save_state_dict(model_save_path / "best_td3_critic1.pth")
                 critic2.save_state_dict(model_save_path / "best_td3_critic2.pth")
-#                rms.save_state_dict(model_save_path / "best_td3_rms.pth")
+            #                rms.save_state_dict(model_save_path / "best_td3_rms.pth")
 
-            writer.add_scalar("eval/reward", np.mean(test_rewards), i//eval_freq)
-            writer.add_scalar("eval/len", np.mean(test_episode_counts), i//eval_freq)
-            print(f"[info] test {i//eval_freq} use {np.mean(test_episode_counts).item()} steps and get {np.mean(test_rewards).item()} score")
+            writer.add_scalar("eval/reward", np.mean(test_rewards), i // eval_freq)
+            writer.add_scalar("eval/len", np.mean(test_episode_counts), i // eval_freq)
+            print(
+                f"[info] test {i//eval_freq} use {np.mean(test_episode_counts).item()} steps and get {np.mean(test_rewards).item()} score"
+            )
 
         if i % save_model_freq == 0:
             actor.save_state_dict(model_save_path / "model" / f"td3_actor{i}.pth")
@@ -273,7 +320,7 @@ for i in track(range(episodes + start_rb_len), description="Train"):
 actor.save_state_dict(model_save_path / "final_td3_actor.pth")
 critic1.save_state_dict(model_save_path / "final_td3_critic1.pth")
 critic2.save_state_dict(model_save_path / "final_td3_critic2.pth")
-#rms.save_state_dict(model_save_path / "final_td3_rms.pth")
+# rms.save_state_dict(model_save_path / "final_td3_rms.pth")
 
 writer.flush()
 writer.close()

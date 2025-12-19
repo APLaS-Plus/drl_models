@@ -146,7 +146,7 @@ class StochasticActor(nn.Module):
         x = self.trunk(obs)
         mean = self.fn_mean(x)
         logstd = self.fn_logstd(x)
-        logstd = torch.clamp(logstd, -20, self.action_high)
+        logstd = torch.clamp(logstd, -20, 2)
 
         return mean, logstd
 

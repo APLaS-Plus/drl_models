@@ -18,6 +18,11 @@ import matplotlib.pyplot as plt
 import gymnasium as gym
 from rich.progress import track
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
 from models import *
 
 # config
@@ -58,9 +63,9 @@ os.makedirs(str(model_save_path), exist_ok=True)
 os.makedirs(str(tensorboard_path), exist_ok=True)
 
 
-
 def linear_decrease(bg, ed, len, i):
-    return ed + max(len - i, 0)/len * bg
+    return ed + max(len - i, 0) / len * bg
+
 
 def select_action(agent, action_dim, obs, eps):
     if np.random.random() < eps:
@@ -70,10 +75,27 @@ def select_action(agent, action_dim, obs, eps):
             q = agent(torch.Tensor(obs).to(device).to(torch.float32).unsqueeze(0))
             return torch.argmax(q).item()
 
+
 # make env and test
 print("build env")
-env = gym.make("LunarLander-v3", continuous=False, gravity=-10.0,  enable_wind=True, wind_power=15.0, turbulence_power=1.5, render_mode="rgb_array")
-test_env = gym.make("LunarLander-v3", continuous=False, gravity=-10.0,  enable_wind=True, wind_power=15.0, turbulence_power=1.5, render_mode="rgb_array")
+env = gym.make(
+    "LunarLander-v3",
+    continuous=False,
+    gravity=-10.0,
+    enable_wind=True,
+    wind_power=15.0,
+    turbulence_power=1.5,
+    render_mode="rgb_array",
+)
+test_env = gym.make(
+    "LunarLander-v3",
+    continuous=False,
+    gravity=-10.0,
+    enable_wind=True,
+    wind_power=15.0,
+    turbulence_power=1.5,
+    render_mode="rgb_array",
+)
 observation, info = env.reset()
 
 action_sample = env.action_space.sample()
@@ -121,10 +143,10 @@ rb = TensorDictReplayBuffer(
 
 # train
 obs, _ = env.reset()
-best_reward = float('-inf')
+best_reward = float("-inf")
 for i in track(range(episodes + start_rb_len), description="Train"):
     # print(i)
-    eps=bg_eps
+    eps = bg_eps
     if i < start_rb_len:
         action = np.random.randint(0, action_dim)
     else:
@@ -136,7 +158,7 @@ for i in track(range(episodes + start_rb_len), description="Train"):
         "obs": torch.tensor(obs, dtype=torch.float32),
         "action": torch.tensor([action], dtype=torch.long),
     }
-    
+
     obs, rw, terminated, truncated, _ = env.step(action)
 
     data[("next", "obs")] = torch.tensor(obs, dtype=torch.float32)
@@ -145,13 +167,15 @@ for i in track(range(episodes + start_rb_len), description="Train"):
     # print(data)
     data = TensorDict(data, batch_size=[])
     rb.add(data.to(device))
-    
+
     if terminated or truncated:
         obs, _ = env.reset()
 
     if i >= start_rb_len:
         if i % rms_update_freq == 0:
-            obs_batch = rb.sample(batch_size=rms_update_batch_size).to(device).get("obs")
+            obs_batch = (
+                rb.sample(batch_size=rms_update_batch_size).to(device).get("obs")
+            )
             rms(obs, True)
         simple = rb.sample().to(device)
         obs_batch = simple.get("obs")
@@ -189,8 +213,8 @@ for i in track(range(episodes + start_rb_len), description="Train"):
 
         writer.add_scalar("train/loss", loss, i)
         writer.add_scalar("train/eps", eps, i)
-        writer.add_scalar("train/lr", opti.param_groups[0]['lr'], i)
-        
+        writer.add_scalar("train/lr", opti.param_groups[0]["lr"], i)
+
         if i % target_update_freq == 0:
             target_agent.load_state_dict(agent.state_dict())
 
@@ -202,14 +226,16 @@ for i in track(range(episodes + start_rb_len), description="Train"):
                 test_done = False
                 test_sum_reward = 0.0
                 test_episode_count = 0
-                while(not test_done):
+                while not test_done:
                     test_episode_count += 1
                     test_obs = rms(test_obs)
                     test_action = agent.get_action(test_obs)
-                    test_obs, test_rw, test_terminated, test_truncated, _ = test_env.step(test_action)
+                    test_obs, test_rw, test_terminated, test_truncated, _ = (
+                        test_env.step(test_action)
+                    )
                     test_sum_reward += test_rw
                     test_done = test_terminated or test_truncated
-                    
+
                 test_episode_counts.append(test_episode_count)
                 test_rewards.append(test_sum_reward)
 
@@ -217,11 +243,13 @@ for i in track(range(episodes + start_rb_len), description="Train"):
                 agent.save_state_dict(model_save_path / "best.pth")
                 rms.save_state_dict(model_save_path / "best_rms.pth")
 
-            writer.add_scalar("eval/reward", np.mean(test_rewards), i//eval_freq)
-            writer.add_scalar("eval/len", np.mean(test_episode_counts), i//eval_freq)
-            print(f"[info] test {i//eval_freq} use {np.mean(test_episode_counts).item()} steps and get {np.mean(test_rewards).item()} score")
+            writer.add_scalar("eval/reward", np.mean(test_rewards), i // eval_freq)
+            writer.add_scalar("eval/len", np.mean(test_episode_counts), i // eval_freq)
+            print(
+                f"[info] test {i//eval_freq} use {np.mean(test_episode_counts).item()} steps and get {np.mean(test_rewards).item()} score"
+            )
             # print(f"[info] rewards: {test_rewards}, steps counts: {test_episode_counts}")
-            
+
         if i % save_model_freq == 0:
             agent.save_state_dict(model_save_path / "model" / f"dqn_{i}.pth")
             rms.save_state_dict(model_save_path / "model" / f"dqn_rms_{i}.pth")

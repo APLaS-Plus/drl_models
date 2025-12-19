@@ -1,6 +1,5 @@
 __pycache__/
-
-ppo.py
+.venv/
 
 runs/
 saved_models/
